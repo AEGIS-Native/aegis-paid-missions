@@ -27,3 +27,5 @@ FOUNDRY_OFFLINE=true forge test
 
 ## Licence
 Code: **Apache-2.0** (`LICENSE`). Third-party `forge-std` licences are under `lib/forge-std/`.
+
+Reports and notes that contributors hand in through AEGIS Hub (the folders reports/ and notes/) are under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
