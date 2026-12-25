@@ -1,0 +1,24 @@
+# Local only: pinned tools inside this workspace, no network, no key, no testnet. See tools/PINS.md.
+[profile.default]
+src = "contracts"
+test = "test-sol"
+out = ".build/out"
+cache_path = ".build/cache"
+libs = ["lib"]
+auto_detect_solc = true
+offline = true
+ffi = false
+gas_limit = 9223372036854775807   # tests only: one test drives thousands of calls
+optimizer = true
+optimizer_runs = 200
+remappings = ["forge-std/=lib/forge-std/src/"]
+fs_permissions = [{ access = "read", path = "./test-sol/traces" }]
+
+[fuzz]
+runs = 2000
+seed = "0x1"
+
+[invariant]
+runs = 200
+depth = 50
+fail_on_revert = false
