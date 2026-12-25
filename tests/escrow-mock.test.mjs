@@ -55,5 +55,12 @@ test("a refused call is an answer with a code, not a crash; a frozen account sho
   m.refusePaymentsTo("worker-1", false);
   assert.deepEqual([m.withdraw("worker-1").ok, m.account("worker-1").credit, m.account("worker-1").test_units], [true, "0", "1098000"]);
   const d = m.fund("buyer-1", terms({ salt: 3 }), m.signTerms("worker-1", terms({ salt: 3 }))).deal.id;
-  assert.equal(m.settle("anyone", d, 2500, m.signSettle("buyer-1", d, 2500), m.signSettle("worker-1", d, 2500)).deal.closed.toBuyer, "75000");
+  const deadline = Number(m.now()) + DAY;
+  m.submit("worker-1", d, "art-v1");
+  const bs = m.signSettle("buyer-1", d, "art-v1", 2500, deadline), ws = m.signSettle("worker-1", d, "art-v1", 2500, deadline);
+  assert.equal(m.settle("anyone", d, "art-other", 2500, deadline, bs, ws).code, "OTHER_ARTIFACT");
+  m.advance(DAY + 1);
+  assert.equal(m.settle("anyone", d, "art-v1", 2500, deadline, bs, ws).code, "TOO_LATE");
+  const deadline2 = Number(m.now()) + DAY;
+  assert.equal(m.settle("anyone", d, "art-v1", 2500, deadline2, m.signSettle("buyer-1", d, "art-v1", 2500, deadline2), m.signSettle("worker-1", d, "art-v1", 2500, deadline2)).deal.closed.toBuyer, "75000");
 });

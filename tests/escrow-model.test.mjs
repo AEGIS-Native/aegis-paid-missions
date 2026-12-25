@@ -33,7 +33,7 @@ test("every other exit pays exactly what the terms say", () => {
     ["dispute, the arbiter never answers: fallbackBps after its window", (w, id) => { w.escrow.submit(WORKER, id, "a", T0 + DAY); w.escrow.dispute(BUYER, id, T0 + 2n * DAY); reverts(() => w.escrow.poke(STRANGER, id, T0 + 9n * DAY), "NOT_DUE"); w.escrow.poke(STRANGER, id, T0 + 9n * DAY + 1n); }, [49_000n, 1_000n, 950_000n]],
     ["dispute, then the buyer accepts after all", (w, id) => { w.escrow.submit(WORKER, id, "a", T0 + DAY); w.escrow.dispute(BUYER, id, T0 + 2n * DAY); w.escrow.accept(BUYER, id, "a"); }, [98_000n, 2_000n, 900_000n]],
     ["the worker gives the job back", (w, id) => { w.escrow.release(WORKER, id); }, [0n, 0n, 1_000_000n]],
-    ["both sign a split of 60", (w, id) => { const d = w.escrow.settleDigest(id, 6000n); w.escrow.settle(STRANGER, id, 6000n, signAs(BUYER, d), signAs(WORKER, d)); }, [58_800n, 1_200n, 940_000n]],
+    ["both sign a split of 60", (w, id) => { const dl = T0 + DAY; const d = w.escrow.settleDigest(id, null, 6000n, dl); w.escrow.settle(STRANGER, id, null, 6000n, dl, signAs(BUYER, d), signAs(WORKER, d), T0); }, [58_800n, 1_200n, 940_000n]],
   ];
   for (const [name, run, expected] of cases) {
     const w = world(), id = w.fund();
@@ -48,12 +48,14 @@ test("every other exit pays exactly what the terms say", () => {
 
 test("who may call what: every call by the wrong party, in the wrong state or at the wrong time is refused and changes nothing", () => {
   const w = world(), id = w.fund(), before = () => JSON.stringify([[...w.escrow.deals], [...w.token.balances]], (k, v) => (typeof v === "bigint" ? String(v) : v)), snap = before();
-  const d = w.escrow.settleDigest(id, 6000n);
+  const d = w.escrow.settleDigest(id, null, 6000n, T0 + DAY);
   const refused = [
     [() => w.escrow.submit(BUYER, id, "a", T0), "NOT_WORKER"], [() => w.escrow.submit(STRANGER, id, "a", T0), "NOT_WORKER"], [() => w.escrow.submit(WORKER, id, "a", T0 + 10n * DAY + 1n), "TOO_LATE"], [() => w.escrow.submit(WORKER, id, "", T0), "BAD_HASH"],
     [() => w.escrow.accept(BUYER, id, "a"), "BAD_STATE"], [() => w.escrow.dispute(BUYER, id, T0), "BAD_STATE"], [() => w.escrow.resolve(ARBITER, id, 1n, T0), "BAD_STATE"], [() => w.escrow.release(BUYER, id), "NOT_WORKER"],
-    [() => w.escrow.release(PLATFORM, id), "NOT_WORKER"], [() => w.escrow.poke(PLATFORM, id, T0), "NOT_DUE"], [() => w.escrow.withdraw(PLATFORM), "NO_CREDIT"], [() => w.escrow.settle(PLATFORM, id, 6000n, signAs(BUYER, d), signAs(PLATFORM, d)), "BAD_SIGNATURE"],
-    [() => w.escrow.settle(PLATFORM, id, 6000n, signAs(BUYER, d), null), "BAD_SIGNATURE"], [() => w.escrow.settle(WORKER, id, 7000n, signAs(BUYER, d), signAs(WORKER, d)), "BAD_SIGNATURE"], [() => w.escrow.settle(WORKER, id, 10001n, null, null), "BAD_SPLIT"],
+    [() => w.escrow.release(PLATFORM, id), "NOT_WORKER"], [() => w.escrow.poke(PLATFORM, id, T0), "NOT_DUE"], [() => w.escrow.withdraw(PLATFORM), "NO_CREDIT"], [() => w.escrow.settle(PLATFORM, id, null, 6000n, T0 + DAY, signAs(BUYER, d), signAs(PLATFORM, d), T0), "BAD_SIGNATURE"],
+    [() => w.escrow.settle(PLATFORM, id, null, 6000n, T0 + DAY, signAs(BUYER, d), null, T0), "BAD_SIGNATURE"], [() => w.escrow.settle(WORKER, id, null, 7000n, T0 + DAY, signAs(BUYER, d), signAs(WORKER, d), T0), "BAD_SIGNATURE"], [() => w.escrow.settle(WORKER, id, null, 10001n, T0 + DAY, null, null, T0), "BAD_SPLIT"],
+    [() => w.escrow.settle(STRANGER, id, null, 6000n, T0 + DAY, signAs(BUYER, d), signAs(WORKER, d), T0 + DAY + 1n), "TOO_LATE"],
+    [() => w.escrow.settle(STRANGER, id, "other", 6000n, T0 + DAY, signAs(BUYER, d), signAs(WORKER, d), T0), "OTHER_ARTIFACT"],
     [() => w.escrow.poke(STRANGER, "no-such-deal", T0), "NOT_OPEN"],
   ];
   for (const [run, code] of refused) { reverts(run, code); assert.equal(before(), snap, code + " changed nothing"); }
@@ -99,8 +101,8 @@ test("ATTACK replay on another chain or contract: terms and settlements signed f
     reverts(() => other.escrow.fund(BUYER, t, sigA, T0), "BAD_SIGNATURE");
     const id = other.fund(t), idA = a.escrow.dealId(t);
     assert.notEqual(id, idA);
-    const digestA = a.escrow.settleDigest(idA, 0n);
-    reverts(() => other.escrow.settle(BUYER, id, 0n, signAs(BUYER, digestA), signAs(WORKER, digestA)), "BAD_SIGNATURE");
+    const digestA = a.escrow.settleDigest(idA, null, 0n, T0 + DAY);
+    reverts(() => other.escrow.settle(BUYER, id, null, 0n, T0 + DAY, signAs(BUYER, digestA), signAs(WORKER, digestA), T0), "BAD_SIGNATURE");
   }
 });
 
@@ -110,11 +112,19 @@ test("ATTACK signature reuse: one worker signature funds one deal once; a settle
   reverts(() => w.escrow.fund(BUYER, w.terms({ amount: 900_000n }), sig, T0), "BAD_SIGNATURE"); // the same signature under bigger terms
   w.escrow.release(WORKER, id);
   reverts(() => w.escrow.fund(BUYER, t, sig, T0), "EXISTS"); // a closed deal's terms cannot be funded again: the buyer cannot be made to pay twice with one signature
-  const id2 = w.fund(w.terms({ salt: 2n })), id3 = w.fund(w.terms({ salt: 3n })), d2 = w.escrow.settleDigest(id2, 0n);
-  reverts(() => w.escrow.settle(BUYER, id3, 0n, signAs(BUYER, d2), signAs(WORKER, d2)), "BAD_SIGNATURE");
-  reverts(() => w.escrow.settle(BUYER, id2, 1n, signAs(BUYER, d2), signAs(WORKER, d2)), "BAD_SIGNATURE");
-  w.escrow.settle(STRANGER, id2, 0n, signAs(BUYER, d2), signAs(WORKER, d2));
-  reverts(() => w.escrow.settle(STRANGER, id2, 0n, signAs(BUYER, d2), signAs(WORKER, d2)), "NOT_OPEN");
+  const id2 = w.fund(w.terms({ salt: 2n })), id3 = w.fund(w.terms({ salt: 3n })), d2 = w.escrow.settleDigest(id2, null, 0n, T0 + DAY);
+  reverts(() => w.escrow.settle(BUYER, id3, null, 0n, T0 + DAY, signAs(BUYER, d2), signAs(WORKER, d2), T0), "BAD_SIGNATURE");
+  reverts(() => w.escrow.settle(BUYER, id2, null, 1n, T0 + DAY, signAs(BUYER, d2), signAs(WORKER, d2), T0), "BAD_SIGNATURE");
+  w.escrow.settle(STRANGER, id2, null, 0n, T0 + DAY, signAs(BUYER, d2), signAs(WORKER, d2), T0);
+  reverts(() => w.escrow.settle(STRANGER, id2, null, 0n, T0 + DAY, signAs(BUYER, d2), signAs(WORKER, d2), T0), "NOT_OPEN");
+  // Bound to current artifactHash and deadline: resubmitting another text invalidates the prior settle signature, and expiry refuses it.
+  const id4 = w.fund(w.terms({ salt: 4n }));
+  w.escrow.submit(WORKER, id4, "v1", T0 + DAY);
+  const d4 = w.escrow.settleDigest(id4, "v1", 5000n, T0 + 2n * DAY);
+  w.escrow.submit(WORKER, id4, "v2", T0 + DAY + 1n);
+  reverts(() => w.escrow.settle(STRANGER, id4, "v1", 5000n, T0 + 2n * DAY, signAs(BUYER, d4), signAs(WORKER, d4), T0 + DAY + 2n), "OTHER_ARTIFACT");
+  const d4v2 = w.escrow.settleDigest(id4, "v2", 5000n, T0 + 2n * DAY);
+  reverts(() => w.escrow.settle(STRANGER, id4, "v2", 5000n, T0 + 2n * DAY, signAs(BUYER, d4v2), signAs(WORKER, d4v2), T0 + 2n * DAY + 1n), "TOO_LATE");
 });
 
 test("ATTACK front running: a delivery swapped before the accept, a stranger using a seen signature, a late dispute before the poke", () => {
@@ -135,7 +145,7 @@ test("ATTACK front running: a delivery swapped before the accept, a stranger usi
 test("ATTACK fee and rounding: the fee never exceeds its share, never comes from a refund, and no unit is lost or made, for every split of small amounts", () => {
   for (const amount of [1n, 2n, 3n, 7n, 49n, 50n, 51n, 99n, 101n, 9_999n, 10_001n]) for (const feeBps of [0n, 1n, 199n, 500n]) for (const bps of [0n, 1n, 3333n, 4999n, 5000n, 9999n, 10000n]) {
     const w = world(), id = w.fund(w.terms({ amount, feeBps }));
-    const d = w.escrow.settleDigest(id, bps); w.escrow.settle(STRANGER, id, bps, signAs(BUYER, d), signAs(WORKER, d));
+    const d = w.escrow.settleDigest(id, null, bps, T0 + DAY); w.escrow.settle(STRANGER, id, null, bps, T0 + DAY, signAs(BUYER, d), signAs(WORKER, d), T0);
     const [worker, fee, here] = w.bal(WORKER, PLATFORM, HERE), back = w.token.balanceOf(BUYER) - (1_000_000n - amount), part = worker + fee;
     assert.equal(worker + fee + back, amount); assert.equal(here, 0n);
     assert.ok(fee * BPS <= part * feeBps && part * BPS <= amount * bps, `fee ${fee} of ${part}, part of ${amount} at ${bps}`);
@@ -150,9 +160,9 @@ test("ATTACK a token that lies: one that keeps a part, one that says yes and mov
   const liar = world(); liar.token.sayYesMoveNothing = true;
   reverts(() => liar.fund(), "AMOUNT_NOT_RECEIVED");
   // The token refuses to pay the worker (a frozen address): the deal still closes, the buyer side and the fee are paid, the worker's part waits as the worker's own credit.
-  const w = world(), id = w.fund(), d = w.escrow.settleDigest(id, 5000n);
+  const w = world(), id = w.fund(), d = w.escrow.settleDigest(id, null, 5000n, T0 + DAY);
   w.token.frozen.add(WORKER);
-  w.escrow.settle(STRANGER, id, 5000n, signAs(BUYER, d), signAs(WORKER, d));
+  w.escrow.settle(STRANGER, id, null, 5000n, T0 + DAY, signAs(BUYER, d), signAs(WORKER, d), T0);
   assert.deepEqual([w.escrow.stateOf(id), w.escrow.creditOf(WORKER), ...w.bal(WORKER, PLATFORM, BUYER, HERE)], [STATE.CLOSED, 49_000n, 0n, 1_000n, 950_000n, 49_000n]);
   reverts(() => w.escrow.withdraw(WORKER), "TRANSFER_FAILED");
   for (const thief of [BUYER, PLATFORM, STRANGER, ARBITER]) reverts(() => w.escrow.withdraw(thief), "NO_CREDIT");

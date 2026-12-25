@@ -74,10 +74,10 @@ function sequence(seed, stats) {
       call(`resolve by ${caller} bps=${split}`, isOpen(d) && d.state === "Disputed" && caller === d.t.arbiter && now <= d.disputedAt + d.t.arbiterWindow && split <= BPS, () => escrow.resolve(caller, id, split, now), () => close(d, split)); },
     release() { const id = anyDeal(), d = deals.get(id), caller = who(d?.t.worker);
       call(`release by ${caller}`, isOpen(d) && caller === d.t.worker, () => escrow.release(caller, id), () => close(d, 0n)); },
-    settle() { const id = anyDeal(), d = deals.get(id), split = bps(), digest = escrow.settleDigest(id, split), other = escrow.settleDigest(id, (split + 1n) % BPS), forged = chance(0.3) ? int(5) : -1;
+    settle() { const id = anyDeal(), d = deals.get(id), art = d?.hash ?? null, dl = now + 86400n, split = bps(), digest = escrow.settleDigest(id, art, split, dl), other = escrow.settleDigest(id, art, (split + 1n) % BPS, dl), forged = chance(0.3) ? int(5) : -1;
       const sigB = forged === -1 || forged === 4 ? signAs(d?.t.buyer, digest) : [signAs(ATTACKER, digest), signAs(d?.t.worker, digest), signAs(d?.t.buyer, other), null][forged];
       const sigW = forged === 4 ? signAs(d?.t.buyer, digest) : signAs(d?.t.worker, digest), caller = pick(EVERYONE);
-      call(`settle by ${caller} bps=${split} forged=${forged}`, isOpen(d) && split <= BPS && forged === -1, () => escrow.settle(caller, id, split, sigB, sigW), () => close(d, split)); },
+      call(`settle by ${caller} bps=${split} forged=${forged}`, isOpen(d) && split <= BPS && forged === -1, () => escrow.settle(caller, id, art, split, dl, sigB, sigW, now), () => close(d, split)); },
     poke() { const id = anyDeal(), d = deals.get(id), caller = pick(EVERYONE), nxt = isOpen(d) ? due(d) : null;
       call(`poke by ${caller}`, nxt !== null, () => escrow.poke(caller, id, now), () => { if (nxt.act === "escalate") Object.assign(d, { state: "Disputed", disputedAt: now }); else close(d, nxt.bps); }); },
     withdraw() { const caller = chance(0.6) && credit.size ? pick([...credit.keys()]) : pick(EVERYONE), owed = credit.get(caller) ?? 0n;

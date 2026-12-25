@@ -23,7 +23,7 @@ export class Escrow {
   }
   /** The deal id: the terms and the domain (chain and contract), so terms signed for another chain or contract are another id. The model keeps the text itself, a contract its hash. */
   dealId(terms) { return this.domain + "|deal|" + TERM_FIELDS.map((k) => String(terms?.[k])).join("|"); }
-  settleDigest(id, workerBps) { return this.domain + "|settle|" + id + "|" + String(workerBps); }
+  settleDigest(id, artifactHash, workerBps, deadline) { return this.domain + "|settle|" + id + "|" + String(artifactHash ?? "") + "|" + String(workerBps) + "|" + String(deadline); }
   stateOf(id) { return this.deals.get(id)?.state ?? STATE.NONE; }
   creditOf(who) { return this.credits.get(who) ?? 0n; }
 
@@ -107,11 +107,13 @@ export class Escrow {
     need(caller === d.worker, "NOT_WORKER");
     this.#close(id, d, 0n, "release");
   }); }
-  /** Both parties signed this split of this deal on this chain and contract. Anyone may bring the two signatures. */
-  settle(_caller, id, workerBps, buyerSig, workerSig) { return this.#guard(() => {
+  /** Both parties signed this split of this deal's current submission before `deadline`. Anyone may bring the two signatures. */
+  settle(_caller, id, artifactHash, workerBps, deadline, buyerSig, workerSig, now) { return this.#guard(() => {
     const d = this.#open(id);
+    need(nat(deadline) && nat(now) && now <= deadline, "TOO_LATE");
+    need((artifactHash ?? null) === d.artifactHash, "OTHER_ARTIFACT");
     need(nat(workerBps) && workerBps <= BPS, "BAD_SPLIT");
-    const digest = this.settleDigest(id, workerBps);
+    const digest = this.settleDigest(id, artifactHash ?? null, workerBps, deadline);
     need(signed(buyerSig, d.buyer, digest) && signed(workerSig, d.worker, digest), "BAD_SIGNATURE");
     this.#close(id, d, workerBps, "settle");
   }); }

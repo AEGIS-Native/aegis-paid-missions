@@ -22,14 +22,14 @@ export function createMockEscrow({ feeCapBps = 500, startAt = 1_800_000_000, acc
     now: () => now.toString(), advance: (seconds) => { now += BigInt(seconds); return now.toString(); },
     /** The worker's signature over the terms, as the worker's wallet would give it. In the mock it is a plain object; nothing secret exists here. */
     signTerms: (worker, t) => signAs(worker, escrow.dealId(terms(t))),
-    signSettle: (who, id, workerBps) => signAs(who, escrow.settleDigest(id, BigInt(workerBps))),
+    signSettle: (who, id, artifactHash, workerBps, deadline) => signAs(who, escrow.settleDigest(id, artifactHash ?? null, BigInt(workerBps), BigInt(deadline))),
     fund: (caller, t, workerSig) => answer(() => deal(escrow.fund(caller, terms(t), workerSig, now))),
     submit: (caller, id, artifactHash) => answer(() => { escrow.submit(caller, id, artifactHash, now); return deal(id); }),
     accept: (caller, id, artifactHash) => answer(() => { escrow.accept(caller, id, artifactHash); return deal(id); }),
     dispute: (caller, id) => answer(() => { escrow.dispute(caller, id, now); return deal(id); }),
     resolve: (caller, id, workerBps) => answer(() => { escrow.resolve(caller, id, BigInt(workerBps), now); return deal(id); }),
     release: (caller, id) => answer(() => { escrow.release(caller, id); return deal(id); }),
-    settle: (caller, id, workerBps, buyerSig, workerSig) => answer(() => { escrow.settle(caller, id, BigInt(workerBps), buyerSig, workerSig); return deal(id); }),
+    settle: (caller, id, artifactHash, workerBps, deadline, buyerSig, workerSig) => answer(() => { escrow.settle(caller, id, artifactHash ?? null, BigInt(workerBps), BigInt(deadline), buyerSig, workerSig, now); return deal(id); }),
     poke: (caller, id) => answer(() => { escrow.poke(caller, id, now); return deal(id); }),
     withdraw: (caller) => answer(() => { escrow.withdraw(caller); return {}; }),
     /** Reads: one deal as a screen needs it, and an account's test units (held and waiting as a credit). */
